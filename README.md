@@ -12,10 +12,15 @@ interface, so one keypress does what currently takes two or three clicks.
 | Key | Action |
 | --- | --- |
 | `A` `B` `C` `X` | pick that answer |
-| `O` | pick "Off-centre" |
+| `O` | pick "Off-centre" — selects only, never submits, so you can mark the centre and grade |
+| `P` / `L` | zoom in / out on the subject (never submits) |
 | `space` / `enter` | press Done / Next |
 | `` ` `` | toggle auto-advance |
 | `h` or `?` | show/hide the on-screen key list |
+
+The panel's *edit keys* button rebinds any of those answer keys without touching the
+script: click it, click the key you want to change, press the new one. Choices are
+saved in the browser, per project domain.
 
 With auto-advance on (the default), pressing `A` selects answer A **and** presses Done,
 so a full classification is a single keystroke.
@@ -65,21 +70,54 @@ rather than positional numbers.
 
 ## Tuning it for your project
 
-Everything adjustable is in the `CONFIG` block at the top of the script.
+Which key does what is editable in the panel (*edit keys*). Everything else is in the
+`CONFIG` block at the top of the script.
+
+Rebinding rules: `` ` ``, `h`, `?`, `/`, space and Enter are reserved, and a key
+already used by another answer is refused rather than silently stolen. *Reset to
+defaults* drops your overrides and goes back to what `CONFIG` says. While a key is
+armed, every keypress goes to the rebinder, so you cannot classify by accident.
 
 The script finds buttons by their **visible text**, not by fragile CSS selectors, so
 it survives Zooniverse redesigns. Each binding lists regexes tried in order:
 
 ```js
-{ key: 'o', label: 'Off-centre', match: [/off[\s-]?cent/i, /^o$/i] },
+{ id: 'o', key: 'o', label: 'Off-centre', match: [/off[\s-]?cent/i, /^o$/i] },
 ```
 
 If the answer in your workflow reads "Off-center lens (US spelling)", the first regex
 still catches it. To add or rename an answer, add a line:
 
 ```js
-{ key: 'd', label: 'Dud', match: [/^dud\b/i] },
+{ id: 'd', key: 'd', label: 'Dud', match: [/^dud\b/i] },
 ```
+
+Buttons with no visible text (zoom, pan, invert) are matched on their accessible
+name instead: `aria-label`, then the `title` tooltip, then `<svg><title>`, then
+`aria-describedby`. Mark such a binding `control: true` — it is then allowed to match
+the `exclude` list, is clicked without focus (a focused icon button pops its tooltip
+over the image) and never triggers auto-advance. Add `all: true` to click every
+matching button rather than just the best one, so multi-image subjects zoom all
+frames together:
+
+```js
+{ id: 'zoomIn', key: 'p', label: 'Zoom in', control: true, all: true, match: [/zoom\s*in/i] },
+```
+
+An answer that opens a follow-up task (off-centre -> mark the centre -> grade) must not
+submit: mark it `noAdvance: true`. Without it, auto-advance clicks whatever `doneMatch`
+finds ~150 ms later, which in a multi-step task is the follow-up's own *Next*/*Done* —
+so the subject gets submitted before you have marked anything. Whether that button has
+rendered and enabled itself within `advanceDelay` is a race, so the same script can
+behave differently after a browser or site update.
+
+If `P` flashes red, the button exposes no name your browser can read: hover it, and
+whatever text the tooltip shows is what to put in `match`. Failing that, inspect the
+button and use `aria-label`/`title` from the DOM.
+
+`id` is how a panel-rebound key is remembered, so give each binding a unique one and
+don't rename an `id` people have already remapped: their override would be orphaned
+(harmless, but the key reverts to the `CONFIG` default).
 
 Other knobs:
 
@@ -102,6 +140,7 @@ or tell people to hit *Check for updates* in the extension dashboard.
 | --- | --- | --- |
 | No panel appears | URL not matched | Add an `@match` line for your project's domain |
 | Key shows red "no button matching…" | Answer text differs from the regexes | Edit that binding's `match` list |
+| Answer submits before you finish a follow-up task | Auto-advance pressed the follow-up's button | Mark that binding `noAdvance: true` |
 | Answer selected but never submits | Done button worded differently, or slow to render | Add its text to `doneMatch`, or raise `advanceDelay` |
 | Keys do nothing at all | Manager disabled, or focus is in a text box | Check the toolbar icon; click blank page space |
 
